@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react'
+import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { authAPI } from '../api/client'
 
 const AuthContext = createContext(null)
@@ -6,15 +6,24 @@ const AuthContext = createContext(null)
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
+  const didLogin = useRef(false)  // tracks if login() was called this session
 
   useEffect(() => {
-    // Try to restore session — check if we have a token in localStorage.
+    // If login() was already called (e.g. from AuthCallback or Signup),
+    // the user is already set — skip the /auth/me verification.
+    if (didLogin.current) {
+      setLoading(false)
+      return
+    }
+
+    // Try to restore session from localStorage
     const token = localStorage.getItem('access_token')
     if (!token) {
       setLoading(false)
       return
     }
-    // Verify the token is still valid via /auth/me
+
+    // Verify the stored token is still valid
     authAPI.me()
       .then(res => {
         setUser({
@@ -29,7 +38,6 @@ export function AuthProvider({ children }) {
         }
       })
       .catch(() => {
-        // Token invalid or expired — clear everything
         localStorage.clear()
         setUser(null)
       })
@@ -42,10 +50,18 @@ export function AuthProvider({ children }) {
     if (tokens.refresh_token) {
       localStorage.setItem('refresh_token', tokens.refresh_token)
     }
-    // Decode the JWT to get user info immediately
+
+    // Mark that login was called — prevents useEffect from overwriting state
+    didLogin.current = true
+
+    // Decode the JWT to get user info immediately (synchronous, no network)
     try {
       const payload = JSON.parse(atob(tokens.access_token.split('.')[1]))
-      setUser({ id: payload.sub, role: tokens.role || payload.role })
+      setUser({
+        id: payload.sub,
+        role: tokens.role || payload.role,
+        github_connected: tokens.github_connected === 'true' || false,
+      })
     } catch {
       // Fallback: fetch from /auth/me
       authAPI.me().then(res => setUser({
@@ -56,10 +72,14 @@ export function AuthProvider({ children }) {
         github_connected: res.data.github_connected,
       })).catch(() => {})
     }
+
+    // Set loading to false immediately so ProtectedRoute doesn't block
+    setLoading(false)
   }
 
   const logout = () => {
     localStorage.clear()
+    didLogin.current = false
     setUser(null)
   }
 
