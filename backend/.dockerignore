@@ -1,0 +1,13 @@
+# Exclude local env files — env vars are injected by docker-compose from the root .env
+.env
+.env.*
+
+# Exclude local Python virtualenv
+.venv
+__pycache__
+*.pyc
+*.pyo
+
+# Exclude test/dev artifacts
+.pytest_cache
+*.egg-info

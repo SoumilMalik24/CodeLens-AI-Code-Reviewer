@@ -2,17 +2,14 @@ import httpx
 from crewai.tools import tool
 from core.config import settings
 
-@tool("detect_language")
-def detect_language(code: str) -> str:
+def _detect_language_impl(code: str) -> str:
     """
-    Detects the programming language of a code snippet.
-    Returns the language name as a string e.g. 'python', 'javascript', 'java'.
-    Use this before reviewing code to understand what language conventions apply.
+    Pure language detection logic — callable as a regular Python function.
+    The @tool wrapper below exposes this same logic to CrewAI agents.
     """
     code_lower = code.lower()
 
     # Simple heuristic detection based on keywords and syntax
-    # In production you could use a library like pygments for accuracy
     indicators = {
         "python": ["def ", "import ", "print(", "elif ", "self.", "    ", "pip"],
         "javascript": ["const ", "let ", "var ", "=>", "console.log", "require(", "npm"],
@@ -32,6 +29,16 @@ def detect_language(code: str) -> str:
 
     detected = max(scores, key=scores.get)
     return detected if scores[detected] > 0 else "unknown"
+
+
+@tool("detect_language")
+def detect_language(code: str) -> str:
+    """
+    Detects the programming language of a code snippet.
+    Returns the language name as a string e.g. 'python', 'javascript', 'java'.
+    Use this before reviewing code to understand what language conventions apply.
+    """
+    return _detect_language_impl(code)
 
 
 @tool("fetch_github_pr")

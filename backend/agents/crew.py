@@ -1,7 +1,7 @@
 import os
 from typing import Optional
 from crewai import LLM,Agent, Task, Crew, Process
-from agents.tools import detect_language, fetch_github_pr
+from agents.tools import detect_language, fetch_github_pr, _detect_language_impl
 from core.config import settings
 
 # Set LangSmith env vars — must happen before any LLM calls
@@ -360,7 +360,7 @@ async def run_repo_review(
             continue
 
         print(f"[Crew] Reviewing {file_path}...")
-        language = detect_language(content)
+        language = _detect_language_impl(content)
 
         # Truncate very large files — keep first 300 lines
         lines = content.split('\n')

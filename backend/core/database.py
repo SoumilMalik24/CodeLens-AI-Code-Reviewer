@@ -41,7 +41,9 @@ async def get_db():
     async with AsyncSessionLocal() as session:
         try:
             yield session
-            await session.commit()
+            # NOTE: routes manage their own commits explicitly.
+            # Do NOT auto-commit here — it causes double-commit bugs
+            # when a route calls db.commit() before this finally runs.
         except Exception:
             await session.rollback()
             raise

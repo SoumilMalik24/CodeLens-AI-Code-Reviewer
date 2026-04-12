@@ -1,0 +1,10 @@
+# Node modules — reinstalled inside Docker by npm ci
+node_modules
+
+# Local env files — VITE_API_URL is passed as a build arg by docker-compose
+.env
+.env.*
+
+# Dev artifacts
+dist
+.vite

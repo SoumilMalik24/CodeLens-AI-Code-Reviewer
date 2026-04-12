@@ -1,6 +1,7 @@
 fastapi 
 uvicorn 
 python-dotenv 
+pydantic[email]
 sqlalchemy 
 asyncpg 
 psycopg2-binary 
@@ -18,3 +19,4 @@ google-auth
 google-auth-oauthlib 
 crewai 
 crewai-tools
+celery

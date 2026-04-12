@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from uuid import UUID
 from core.database import get_db
 from core.dependencies import get_current_user
 from models.user import User
@@ -40,14 +41,11 @@ async def get_history(
 
 @router.get("/{review_id}")
 async def get_review_detail(
-    review_id: str,
+    review_id: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    from fastapi import HTTPException
-    import uuid
-
-    review = await db.get(Review, uuid.UUID(review_id))
+    review = await db.get(Review, review_id)
     if not review:
         raise HTTPException(status_code=404, detail="Review not found")
     if review.user_id != current_user.id and current_user.role.value != "admin":
