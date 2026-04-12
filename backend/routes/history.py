@@ -5,6 +5,8 @@ from core.database import get_db
 from core.dependencies import get_current_user
 from models.user import User
 from models.review import Review, ReviewFinding
+from fastapi import HTTPException  # FIX: Moved import to the top for better organization and to follow PEP8 guidelines
+import uuid  # FIX: Moved import to the top for better organization and to follow PEP8 guidelines
 
 router = APIRouter(prefix="/history", tags=["history"])
 
@@ -13,13 +15,18 @@ async def get_history(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    result = await db.execute(
-        select(Review)
-        .where(Review.user_id == current_user.id)
-        .order_by(Review.created_at.desc())
-        .limit(20)
-    )
-    reviews = result.scalars().all()
+    # FIX: Added try-except block to handle potential database execution errors
+    try:
+        result = await db.execute(
+            select(Review)
+            .where(Review.user_id == current_user.id)
+            .order_by(Review.created_at.desc())
+            .limit(20)
+        )
+        reviews = result.scalars().all()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Internal Server Error")
+
     return {"history": [
         {
             "id": str(r.id),
@@ -44,19 +51,22 @@ async def get_review_detail(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    from fastapi import HTTPException
-    import uuid
+    # FIX: Added try-except block to handle potential UUID conversion and database errors
+    try:
+        review = await db.get(Review, uuid.UUID(review_id))
+        if not review:
+            raise HTTPException(status_code=404, detail="Review not found")
+        if review.user_id != current_user.id and current_user.role.value != "admin":
+            raise HTTPException(status_code=403, detail="Access denied")
 
-    review = await db.get(Review, uuid.UUID(review_id))
-    if not review:
-        raise HTTPException(status_code=404, detail="Review not found")
-    if review.user_id != current_user.id and current_user.role.value != "admin":
-        raise HTTPException(status_code=403, detail="Access denied")
-
-    findings_result = await db.execute(
-        select(ReviewFinding).where(ReviewFinding.review_id == review.id)
-    )
-    findings = findings_result.scalars().all()
+        findings_result = await db.execute(
+            select(ReviewFinding).where(ReviewFinding.review_id == review.id)
+        )
+        findings = findings_result.scalars().all()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid review ID format")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Internal Server Error")
 
     return {
         "review": {
