@@ -77,7 +77,7 @@ async def signup(body: SignupRequest, response: Response, db: AsyncSession = Dep
     access_token = create_access_token(token_data)
     refresh_token = create_refresh_token(token_data)
 
-    _set_auth_cookies(response, access_token, refresh_token)
+
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -96,7 +96,7 @@ async def login(body: LoginRequest, response: Response, db: AsyncSession = Depen
     access_token = create_access_token(token_data)
     refresh_token = create_refresh_token(token_data)
 
-    _set_auth_cookies(response, access_token, refresh_token)
+
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -118,7 +118,7 @@ async def refresh(body: RefreshRequest, response: Response, db: AsyncSession = D
     access_token = create_access_token(token_data)
     refresh_token = create_refresh_token(token_data)
 
-    _set_auth_cookies(response, access_token, refresh_token)
+
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -174,13 +174,14 @@ async def google_callback(code: str, db: AsyncSession = Depends(get_db)):
     access_token = create_access_token(token_data)
     refresh_token = create_refresh_token(token_data)
 
-    # Build redirect URL — tokens are passed to frontend only via HTTP-only cookies.
-    # The role is safe to expose as a query param (it is not a secret).
-    frontend_redirect = RedirectResponse(
-        url=f"{settings.FRONTEND_URL}/auth/callback?role={user.role.value}"
+    # Pass tokens directly in URL for cross-domain support (Vercel ↔ Render).
+    # The frontend will read them from the URL and store in localStorage.
+    return RedirectResponse(
+        url=f"{settings.FRONTEND_URL}/auth/callback"
+            f"?access_token={access_token}"
+            f"&refresh_token={refresh_token}"
+            f"&role={user.role.value}"
     )
-    _set_auth_cookies(frontend_redirect, access_token, refresh_token)
-    return frontend_redirect
 
 @router.get("/github")
 async def github_login():
@@ -202,27 +203,6 @@ async def github_login():
     return {"url": url}
 
 
-# ── Helper: set tokens as HTTP-only, Secure cookies ──
-def _set_auth_cookies(response: Response, access_token: str, refresh_token: str):
-    """Attaches tokens as HTTP-only cookies so they are never exposed
-    in URL query strings, browser history, or server referrer logs."""
-    is_secure = not settings.FRONTEND_URL.startswith("http://localhost")
-    response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,
-        secure=is_secure,
-        samesite="none",
-        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-    )
-    response.set_cookie(
-        key="refresh_token",
-        value=refresh_token,
-        httponly=True,
-        secure=is_secure,
-        samesite="none",
-        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
-    )
 
 @router.get("/github/callback")
 async def github_callback(code: str, db: AsyncSession = Depends(get_db)):
@@ -295,11 +275,11 @@ async def github_callback(code: str, db: AsyncSession = Depends(get_db)):
     access_token = create_access_token(token_data)
     refresh_token = create_refresh_token(token_data)
 
-    # Deliver tokens as HTTP-only cookies; only non-secret role goes in URL.
-    github_redirect = RedirectResponse(
+    # Pass tokens directly in URL for cross-domain support (Vercel ↔ Render).
+    return RedirectResponse(
         url=f"{settings.FRONTEND_URL}/auth/callback"
-            f"?role={user.role.value}"
+            f"?access_token={access_token}"
+            f"&refresh_token={refresh_token}"
+            f"&role={user.role.value}"
             f"&github_connected=true"
     )
-    _set_auth_cookies(github_redirect, access_token, refresh_token)
-    return github_redirect

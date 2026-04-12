@@ -4,26 +4,21 @@ import { useAuth } from '../context/AuthContext'
 
 export default function AuthCallback() {
   const [params] = useSearchParams()
-  const { loginFromOAuth } = useAuth()
+  const { login } = useAuth()
   const navigate = useNavigate()
 
   useEffect(() => {
+    const access_token = params.get('access_token')
+    const refresh_token = params.get('refresh_token')
     const role = params.get('role')
-    const github_connected = params.get('github_connected')
 
-    if (role) {
-      // OAuth flow: tokens are in HTTP-only cookies; use /auth/me to verify.
-      loginFromOAuth()
-        .then(() => {
-          navigate('/home', { replace: true })
-        })
-        .catch(() => {
-          // /auth/me failed — cookie was not set properly
-          navigate('/login?error=oauth_failed', { replace: true })
-        })
+    if (access_token && refresh_token) {
+      // Store tokens in localStorage and update auth state
+      login({ access_token, refresh_token, role })
+      navigate('/home', { replace: true })
     } else {
-      // No role param at all — something went wrong upstream
-      navigate('/login', { replace: true })
+      // Missing tokens — something went wrong upstream
+      navigate('/login?error=oauth_failed', { replace: true })
     }
   }, [])
 
