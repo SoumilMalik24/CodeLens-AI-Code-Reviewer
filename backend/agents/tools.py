@@ -1,6 +1,7 @@
 import httpx
 from crewai.tools import tool
 from core.config import settings
+import asyncio  # FIX: Moved import statement to the top for better readability and organization
 
 @tool("detect_language")
 def detect_language(code: str) -> str:
@@ -46,6 +47,9 @@ def fetch_github_pr(pr_url: str) -> str:
         # Parse the URL to extract owner, repo, and PR number
         # URL format: https://github.com/owner/repo/pull/123
         parts = pr_url.replace("https://github.com/", "").split("/")
+        if len(parts) < 4:  # FIX: Added check to ensure URL has enough parts
+            return "Invalid PR URL format"
+
         owner = parts[0]
         repo = parts[1]
         pr_number = parts[3]
@@ -57,10 +61,7 @@ def fetch_github_pr(pr_url: str) -> str:
         # GitHub API endpoint for PR diffs
         api_url = f"https://api.github.com/repos/{owner}/{repo}/pulls/{pr_number}"
 
-        import asyncio
-        response = asyncio.get_event_loop().run_until_complete(
-            _fetch_pr_async(api_url, headers)
-        )
+        response = asyncio.run(_fetch_pr_async(api_url, headers))  # FIX: Use asyncio.run for better async handling
         return response
 
     except Exception as e:
@@ -68,8 +69,11 @@ def fetch_github_pr(pr_url: str) -> str:
 
 async def _fetch_pr_async(url: str, headers: dict) -> str:
     async with httpx.AsyncClient() as client:
-        response = await client.get(url, headers=headers, timeout=30.0)
-        if response.status_code == 200:
-            data = response.json()
-            return f"PR Title: {data.get('title', '')}\n\nDescription: {data.get('body', '')}\n\nDiff URL: {data.get('diff_url', '')}"
-        return f"GitHub API returned {response.status_code}"
+        try:
+            response = await client.get(url, headers=headers, timeout=30.0)
+            if response.status_code == 200:
+                data = response.json()
+                return f"PR Title: {data.get('title', '')}\n\nDescription: {data.get('body', '')}\n\nDiff URL: {data.get('diff_url', '')}"
+            return f"GitHub API returned {response.status_code}"
+        except httpx.RequestError as exc:  # FIX: Added specific exception handling for HTTP request errors
+            return f"An error occurred while requesting {exc.request.url}: {exc}"
