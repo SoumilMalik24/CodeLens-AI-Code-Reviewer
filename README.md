@@ -321,26 +321,20 @@ Update OAuth callbacks in Google & GitHub to your production domain.
 2. Create a free Redis instance
 3. Copy the **Internal URL** (for services on Render) and **External URL**
 
-#### 2. Deploy Backend → Render
+#### 2. Deploy Backend + Celery Worker → Render
+
+To stay on the 100% Free Tier, we will run both FastAPI and the Celery background worker inside a single Web Service using a startup script.
 
 1. New → Web Service → Connect GitHub repo
 2. **Root Directory:** `backend`
 3. **Runtime:** Python 3
 4. **Build Command:** `pip install -r requirements.txt`
-5. **Start Command:** `uvicorn main:app --host 0.0.0.0 --port 8000`
+5. **Start Command:** `bash start.sh`
 6. Add all environment variables from `backend/.env`, plus:
    - `REDIS_URL` = Internal Redis URL from step 1
    - `FRONTEND_URL` = `https://your-app.vercel.app`
    - `BACKEND_PUBLIC_URL` = `https://your-backend.onrender.com`
 7. Copy your backend URL (e.g. `https://ai-reviewer-api.onrender.com`)
-
-#### 3. Deploy Celery Worker → Render
-
-1. New → Background Worker → Same GitHub repo
-2. **Root Directory:** `backend`
-3. **Build Command:** `pip install -r requirements.txt`
-4. **Start Command:** `celery -A core.celery_app worker --loglevel=info --pool=solo`
-5. Same environment variables as the backend (especially `REDIS_URL` and `DATABASE_URL`)
 
 #### 4. Deploy Frontend → Vercel
 
