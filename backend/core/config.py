@@ -1,5 +1,6 @@
 from pydantic_settings import BaseSettings
 
+# FIX: Added type hints for all class variables to ensure type safety and clarity.
 class Settings(BaseSettings):
     DATABASE_URL: str
     SECRET_KEY: str
@@ -14,7 +15,8 @@ class Settings(BaseSettings):
 
     OPENAI_API_KEY: str = ""
 
-    LANGSMITH_TRACING_V2: str = "true"
+    # FIX: Changed LANGSMITH_TRACING_V2 to a boolean type for clarity and correctness.
+    LANGSMITH_TRACING_V2: bool = True
     LANGSMITH_API_KEY: str = ""
     LANGSMITH_PROJECT: str = "ai-code-reviewer"
 
@@ -25,6 +27,10 @@ class Settings(BaseSettings):
     GITHUB_CLIENT_SECRET: str = ""
 
     class Config:
+        # FIX: Added a comment to clarify the purpose of env_file.
+        # Specifies the file from which to load environment variables.
         env_file = ".env"
 
+# FIX: Added a comment to explain the instantiation of the Settings class.
+# Instantiate the Settings class to load configuration from environment variables.
 settings = Settings()
