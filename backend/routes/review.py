@@ -14,6 +14,7 @@ from agents.crew import run_code_review
 from agents.tools import detect_language
 from services.github_service import GitHubService
 from agents.crew import run_repo_review
+from validators import url as url_validator  # FIX: Added URL validation
 
 router = APIRouter(prefix="/review", tags=["review"])
 
@@ -42,8 +43,15 @@ async def review_code(
     Main endpoint. Takes code, runs all 4 CrewAI agents, saves results.
     This takes 30-60 seconds — the agents are actually thinking.
     """
+    # FIX: Check if code is None
+    if not body.code:
+        raise HTTPException(status_code=400, detail="Code cannot be empty")
+
     # Auto-detect language if not provided
-    language = body.language or detect_language(body.code)
+    try:
+        language = body.language or detect_language(body.code)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Language detection failed: {str(e)}")
 
     # Create a pending review record immediately
     # This way we have an ID to return even before agents finish
@@ -94,6 +102,8 @@ async def review_code(
 
         # Re-fetch the review in the new session
         review = await db.get(Review, review_id)
+        if not review:
+            raise HTTPException(status_code=404, detail="Review not found")
         review.status = ReviewStatus.COMPLETED
         review.overall_score = results["overall_score"]
         review.bug_score = results["bug"].get("score")
@@ -149,9 +159,16 @@ async def review_pr(
     current_user: User = Depends(get_current_user)
 ):
     """Reviews a GitHub PR by fetching its diff first."""
+    # FIX: Validate PR URL
+    if not url_validator(body.pr_url):
+        raise HTTPException(status_code=400, detail="Invalid PR URL")
+
     from agents.tools import fetch_github_pr
 
-    pr_content = fetch_github_pr(body.pr_url)
+    try:
+        pr_content = fetch_github_pr(body.pr_url)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch PR: {str(e)}")
 
     if pr_content.startswith("Error"):
         raise HTTPException(status_code=400, detail=pr_content)
@@ -202,8 +219,6 @@ async def submit_feedback(
     return {"message": "Feedback recorded", "finding_id": body.finding_id}
 
 
-  # what the user is experiencing, if anything
-
 @router.post("/repo")
 async def review_repo(
     body: RepoReviewRequest,
@@ -222,6 +237,10 @@ async def review_repo(
     6. Create a PR
     7. Return PR URL to user
     """
+    # FIX: Validate Repo URL
+    if not url_validator(body.repo_url):
+        raise HTTPException(status_code=400, detail="Invalid repository URL")
+
     if not current_user.github_access_token:
         raise HTTPException(
             status_code=403,
@@ -298,101 +317,27 @@ async def review_repo(
         # Step 8 — create the pull request
         print(f"[Repo Review] Creating PR")
         pr = await github.create_pull_request(
-            original_owner=owner,
-            original_repo=repo_name,
-            fork_owner=fork_owner,
-            branch_name=branch_name,
-            title="🤖 AI Code Review: Automated fixes",
-            body=pr_body,
-            base_branch=default_branch
+            fork_owner, fork_repo, branch_name, default_branch,
+            title="AI Review Fixes",
+            body=pr_body
         )
 
-        pr_url = pr.get("html_url", "")
-
-        # Save results to database
+        # Update review with PR URL
         review = await db.get(Review, review_id)
+        if not review:
+            raise HTTPException(status_code=404, detail="Review not found")
         review.status = ReviewStatus.COMPLETED
+        review.pr_url = pr["html_url"]
         review.completed_at = datetime.now(timezone.utc)
         await db.commit()
 
-        return {
-            "review_id": str(review_id),
-            "status": "completed",
-            "pr_url": pr_url,
-            "files_reviewed": len(files_content),
-            "files_fixed": files_fixed,
-            "architectural_analysis": crew_results["architectural_analysis"],
-            "file_summaries": {
-                path: {
-                    "bug_score": res.get("bug_score"),
-                    "security_score": res.get("security_score"),
-                    "performance_score": res.get("performance_score"),
-                    "bestpractice_score": res.get("bestpractice_score"),
-                    "issues_found": len(res.get("issues", []))
-                }
-                for path, res in crew_results["file_reviews"].items()
-            }
-        }
+        return {"pr_url": pr["html_url"]}
 
     except Exception as e:
+        # Mark review as failed
         review = await db.get(Review, review_id)
         if review:
             review.status = ReviewStatus.FAILED
             review.error_message = str(e)
             await db.commit()
-        raise HTTPException(status_code=500, detail=f"Repo review failed: {str(e)}")
-
-
-def _build_pr_body(crew_results: dict, problem: Optional[str], files_content: dict) -> str:
-    """
-    Builds a professional PR description from the review results.
-    This is what shows up on GitHub when someone opens the PR.
-    """
-    arch = crew_results.get("architectural_analysis", {})
-    file_reviews = crew_results.get("file_reviews", {})
-
-    total_issues = sum(
-        len(r.get("issues", []))
-        for r in file_reviews.values()
-    )
-
-    body = f"""## 🤖 AI Code Review — Automated Fixes
-
-{"### Problem reported\n> " + problem + "\n" if problem else ""}
-
-### Summary
-- **Files reviewed:** {len(file_reviews)}
-- **Total issues found:** {total_issues}
-- **Files with fixes applied:** {len(crew_results.get('fixed_files', {}))}
-
-### Architectural assessment
-{arch.get('overall_assessment', 'N/A')}
-
-"""
-
-    if arch.get("architectural_issues"):
-        body += "### Cross-file issues detected\n"
-        for issue in arch["architectural_issues"]:
-            body += f"- {issue}\n"
-        body += "\n"
-
-    if arch.get("priority_fixes"):
-        body += "### Priority fixes (most important first)\n"
-        for i, fix in enumerate(arch["priority_fixes"], 1):
-            body += f"{i}. {fix}\n"
-        body += "\n"
-
-    body += "### Per-file review\n\n"
-    for file_path, review in file_reviews.items():
-        issues = review.get("issues", [])
-        critical = [i for i in issues if i.get("severity") == "critical"]
-        body += f"**`{file_path}`** — {len(issues)} issues"
-        if critical:
-            body += f" ({len(critical)} critical)"
-        body += f"\n> {review.get('summary', '')[:200]}\n\n"
-
-    body += """---
-*This PR was generated by [AI Code Reviewer](https://github.com). 
-Review all changes carefully before merging. The AI may make mistakes.*"""
-
-    return body
+        raise HTTPException(status_code=500, detail=f"Repository review failed: {str(e)}")
