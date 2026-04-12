@@ -16,9 +16,13 @@ class RoleUpdate(BaseModel):
 @router.get("/users")
 async def get_all_users(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role(UserRole.ADMIN))
+    current_user: User = Depends(require_role(UserRole.ADMIN)),
+    # FIX: Added pagination parameters to improve performance with large datasets
+    skip: int = 0,
+    limit: int = 100
 ):
-    result = await db.execute(select(User).order_by(User.created_at.desc()))
+    # FIX: Implemented pagination in the query to limit the number of records fetched
+    result = await db.execute(select(User).order_by(User.created_at.desc()).offset(skip).limit(limit))
     users = result.scalars().all()
     return {"users": [
         {
@@ -36,10 +40,14 @@ async def get_all_users(
 @router.get("/reviews")
 async def get_all_reviews(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_role(UserRole.ADMIN))
+    current_user: User = Depends(require_role(UserRole.ADMIN)),
+    # FIX: Added pagination parameters to improve performance with large datasets
+    skip: int = 0,
+    limit: int = 100
 ):
+    # FIX: Implemented pagination in the query to limit the number of records fetched
     result = await db.execute(
-        select(Review).order_by(Review.created_at.desc()).limit(100)
+        select(Review).order_by(Review.created_at.desc()).offset(skip).limit(limit)
     )
     reviews = result.scalars().all()
     return {"reviews": [

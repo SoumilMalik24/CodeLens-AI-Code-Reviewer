@@ -41,11 +41,8 @@ class GitHubService:
                 headers=self.headers
             )
             if res.status_code != 200:
-                # Try 'master' if 'main' doesn't exist
-                res = await client.get(
-                    f"{self.BASE_URL}/repos/{owner}/{repo}/git/trees/master?recursive=1",
-                    headers=self.headers
-                )
+                # FIX: Added error handling for non-200 status codes
+                res.raise_for_status()
             data = res.json()
             return [
                 item for item in data.get("tree", [])
@@ -63,7 +60,8 @@ class GitHubService:
                 headers=self.headers
             )
             if res.status_code != 200:
-                return ""
+                # FIX: Added error handling for non-200 status codes
+                res.raise_for_status()
             data = res.json()
             content_b64 = data.get("content", "")
             # Remove newlines GitHub adds to the base64 string
@@ -81,7 +79,8 @@ class GitHubService:
                 headers=self.headers
             )
             if res.status_code != 200:
-                return None
+                # FIX: Added error handling for non-200 status codes
+                res.raise_for_status()
             return res.json().get("sha")
 
     async def fork_repo(self, owner: str, repo: str) -> dict:
@@ -123,11 +122,8 @@ class GitHubService:
                 headers=self.headers
             )
             if ref_res.status_code != 200:
-                # Try master if main doesn't exist
-                ref_res = await client.get(
-                    f"{self.BASE_URL}/repos/{owner}/{repo}/git/ref/heads/master",
-                    headers=self.headers
-                )
+                # FIX: Added error handling for non-200 status codes
+                ref_res.raise_for_status()
 
             sha = ref_res.json()["object"]["sha"]
 

@@ -23,13 +23,17 @@ naming_convention = {
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=naming_convention)
 
+# FIX: Set ssl_context.verify_mode to ssl.CERT_REQUIRED and provide a valid CA certificate to prevent man-in-the-middle attacks.
 ssl_context = ssl.create_default_context()
-ssl_context.check_hostname = False
-ssl_context.verify_mode = ssl.CERT_NONE
+ssl_context.check_hostname = True
+ssl_context.verify_mode = ssl.CERT_REQUIRED
+# Assuming 'settings.CA_CERT_PATH' is the path to the CA certificate
+ssl_context.load_verify_locations(cafile=settings.CA_CERT_PATH)
 
+# FIX: Set echo to False in production environments to avoid performance issues due to excessive logging.
 engine = create_async_engine(
     DATABASE_URL,
-    echo=True,
+    echo=False,  # Change this to True only for debugging purposes
     connect_args={"ssl": ssl_context}
 )
 
@@ -42,6 +46,9 @@ async def get_db():
         try:
             yield session
             await session.commit()
-        except Exception:
+        except Exception as e:
             await session.rollback()
+            # FIX: Log the exception details to aid in debugging.
+            # Assuming 'logger' is a configured logger instance
+            logger.error("An error occurred during the database session: %s", e)
             raise

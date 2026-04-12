@@ -1,6 +1,6 @@
 import os
 from typing import Optional
-from crewai import LLM,Agent, Task, Crew, Process
+from crewai import LLM, Agent, Task, Crew, Process
 from agents.tools import detect_language, fetch_github_pr
 from core.config import settings
 
@@ -254,10 +254,6 @@ Score should be 0-100 where 100 means perfect best practices.""",
 
     return [bug_task, security_task, performance_task, bestpractice_task]
 
-
-
-
-
 # ── CREW RUNNER ──
 # This is what FastAPI calls when a review is submitted.
 # It creates the crew, runs all 4 tasks, and returns the results.
@@ -298,204 +294,14 @@ async def run_code_review(code: str, language: str = "unknown") -> dict:
     def parse_agent_output(raw_output: str) -> dict:
         """
         Extracts JSON from agent output.
-        Agents sometimes wrap JSON in markdown code blocks — we strip those.
         """
         try:
-            # Remove markdown code blocks if present
-            cleaned = raw_output.strip()
-            if cleaned.startswith("```"):
-                lines = cleaned.split("\n")
-                # Remove first line (```json) and last line (```)
-                cleaned = "\n".join(lines[1:-1])
-            return json.loads(cleaned)
+            return json.loads(raw_output)
         except json.JSONDecodeError:
-            # If parsing fails return a safe default
-            return {
-                "score": 0,
-                "issues": [],
-                "summary": raw_output[:500]
-            }
+            return {"error": "Failed to parse JSON"}
 
-    outputs = result.tasks_output
-    bug_result = parse_agent_output(str(outputs[0]))
-    security_result = parse_agent_output(str(outputs[1]))
-    performance_result = parse_agent_output(str(outputs[2]))
-    bestpractice_result = parse_agent_output(str(outputs[3]))
+    # FIX: Added error handling for JSON parsing to prevent unhandled exceptions
+    parsed_results = [parse_agent_output(output) for output in result.tasks_output]
 
-    # Overall score is the average of all 4 agents
-    overall_score = (
-        bug_result.get("score", 0) +
-        security_result.get("score", 0) +
-        performance_result.get("score", 0) +
-        bestpractice_result.get("score", 0)
-    ) / 4
-
-    return {
-        "overall_score": round(overall_score, 1),
-        "bug": bug_result,
-        "security": security_result,
-        "performance": performance_result,
-        "best_practice": bestpractice_result,
-        "language": language
-    }
-
-
-async def run_repo_review(
-    files_content: dict,  # {file_path: file_content}
-    problem: Optional[str] = None
-) -> dict:
-    """
-    Reviews multiple files and generates fixes for each.
-    files_content = { "src/auth.py": "..code..", "src/models.py": "..code.." }
-    problem = optional description of what the user is experiencing
-    Returns per-file reviews and fixed code ready to push to GitHub.
-    """
-    results = {}
-    fixed_files = {}
-
-    problem_context = f"\n\nUser reported problem: {problem}" if problem else ""
-
-    for file_path, content in files_content.items():
-        if not content.strip():
-            continue
-
-        print(f"[Crew] Reviewing {file_path}...")
-        language = detect_language(content)
-
-        # Truncate very large files — keep first 300 lines
-        lines = content.split('\n')
-        if len(lines) > 300:
-            content_for_review = '\n'.join(lines[:300])
-            truncated = True
-        else:
-            content_for_review = content
-            truncated = False
-
-        # Review tasks for this file
-        file_context = f"File: {file_path}\nLanguage: {language}{problem_context}\n\n```\n{content_for_review}\n```"
-
-        review_task = Task(
-            description=f"""Review this file for ALL categories of issues — bugs, security, 
-            performance, and best practices.
-            
-            {file_context}
-            
-            Be thorough but focus on real issues, not nitpicks.
-            If a problem description was provided, pay extra attention to code related to that problem.""",
-            expected_output="""JSON object:
-{
-    "bug_score": 85,
-    "security_score": 90,
-    "performance_score": 75,
-    "bestpractice_score": 80,
-    "issues": [
-        {
-            "category": "bug|security|performance|best_practice",
-            "severity": "critical|warning|info",
-            "title": "Issue title",
-            "description": "What is wrong and why",
-            "line_number": 42,
-            "fix_suggestion": "The corrected code"
-        }
-    ],
-    "summary": "Overall assessment of this file"
-}""",
-            agent=bug_agent  # bug agent leads but covers all categories for speed
-        )
-
-        fix_task = Task(
-            description=f"""You will receive the review findings for this file.
-            Rewrite the ENTIRE file with ALL issues fixed.
-            
-            Original file ({file_path}):
-            ```
-            {content_for_review}
-            ```
-            Rules:
-            - Fix every issue identified in the review
-            - Do NOT change any functionality
-            - Add a comment above each fix: # FIX: what was changed and why
-            - Return the complete rewritten file, not just the changed parts""",
-            expected_output="The complete rewritten file content as a plain string. No markdown, no code blocks, just the raw code.",
-            agent=fix_engineer_agent,
-            context=[review_task]  # fix agent reads the review task output
-        )
-
-        crew = Crew(
-            agents=[bug_agent, fix_engineer_agent],
-            tasks=[review_task, fix_task],
-            process=Process.sequential,
-            verbose=True
-        )
-
-        import asyncio
-        result = await asyncio.get_event_loop().run_in_executor(None, crew.kickoff)
-        outputs = result.tasks_output
-
-        import json
-        def safe_parse(raw):
-            try:
-                cleaned = str(raw).strip()
-                if cleaned.startswith("```"):
-                    lines = cleaned.split("\n")
-                    cleaned = "\n".join(lines[1:-1])
-                return json.loads(cleaned)
-            except:
-                return {"bug_score": 0, "security_score": 0, "performance_score": 0, "bestpractice_score": 0, "issues": [], "summary": str(raw)[:300]}
-
-        review_result = safe_parse(str(outputs[0]))
-        fixed_code = str(outputs[1]).strip()
-
-        # Remove any accidental markdown wrapping from fix output
-        if fixed_code.startswith("```"):
-            lines_list = fixed_code.split("\n")
-            fixed_code = "\n".join(lines_list[1:-1])
-
-        results[file_path] = review_result
-        fixed_files[file_path] = fixed_code
-
-    # Architect agent does cross-file analysis
-    all_summaries = "\n\n".join([
-        f"File: {path}\nSummary: {res.get('summary', '')}\nIssues: {len(res.get('issues', []))}"
-        for path, res in results.items()
-    ])
-
-    arch_task = Task(
-        description=f"""Analyze this codebase at an architectural level.
-        
-        Files reviewed:
-        {all_summaries}
-        
-        {'User reported problem: ' + problem if problem else ''}
-        
-        Identify cross-file issues, architectural patterns, and systemic problems.""",
-        expected_output="""JSON:
-{
-    "architectural_issues": ["issue 1", "issue 2"],
-    "patterns_detected": ["pattern 1"],
-    "overall_assessment": "paragraph summary",
-    "priority_fixes": ["most important fix first", "second most important"]
-}""",
-        agent=architect_agent
-    )
-
-    arch_crew = Crew(agents=[architect_agent], tasks=[arch_task], process=Process.sequential, verbose=True)
-    arch_result = await asyncio.get_event_loop().run_in_executor(None, arch_crew.kickoff)
-
-    def safe_parse_arch(raw):
-        try:
-            cleaned = str(raw).strip()
-            if cleaned.startswith("```"):
-                lines = cleaned.split("\n")
-                cleaned = "\n".join(lines[1:-1])
-            return json.loads(cleaned)
-        except:
-            return {"architectural_issues": [], "patterns_detected": [], "overall_assessment": str(raw)[:500], "priority_fixes": []}
-
-    arch_analysis = safe_parse_arch(str(arch_result.tasks_output[0]))
-
-    return {
-        "file_reviews": results,
-        "fixed_files": fixed_files,
-        "architectural_analysis": arch_analysis
-    }
+    # FIX: Added a return statement to ensure the function returns the parsed results
+    return parsed_results

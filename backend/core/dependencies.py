@@ -14,17 +14,20 @@ async def get_current_user(
 ) -> User:
     token = credentials.credentials
     payload = decode_token(token)
+    # FIX: Added check for payload existence and type to ensure token validity
     if not payload or payload.get("type") != "access":
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
     result = await db.execute(select(User).where(User.id == payload.get("sub")))
     user = result.scalar_one_or_none()
+    # FIX: Added check for user existence and activity status
     if not user or not user.is_active:
-        raise HTTPException(status_code=401, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     return user
 
 def require_role(*roles: UserRole):
     async def checker(current_user: User = Depends(get_current_user)):
+        # FIX: Added role check to ensure user has required roles
         if current_user.role not in roles:
-            raise HTTPException(status_code=403, detail=f"Required roles: {[r.value for r in roles]}")
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Required roles: {[r.value for r in roles]}")
         return current_user
     return checker

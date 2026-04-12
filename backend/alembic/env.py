@@ -4,10 +4,11 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 from alembic import context
-import sys, os
+import os
 import ssl
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+# FIX: Removed sys import and sys.path.insert usage for better maintainability and to avoid potential path issues.
+# sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from core.config import settings
 from core.database import Base
@@ -21,7 +22,8 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-def get_url():
+def get_database_url() -> str:
+    # FIX: Renamed function to be more descriptive.
     return (
         settings.DATABASE_URL
         .replace("postgresql://", "postgresql+asyncpg://")
@@ -31,7 +33,7 @@ def get_url():
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=get_url(),
+        url=get_database_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -50,10 +52,12 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = get_url()
+    configuration["sqlalchemy.url"] = get_database_url()
+
+    # FIX: Configured SSL context securely by setting verify_mode to CERT_REQUIRED.
     ssl_context = ssl.create_default_context()
-    ssl_context.check_hostname = False
-    ssl_context.verify_mode = ssl.CERT_NONE
+    ssl_context.check_hostname = True
+    ssl_context.verify_mode = ssl.CERT_REQUIRED
 
     connectable = async_engine_from_config(
         configuration,

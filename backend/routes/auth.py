@@ -32,6 +32,7 @@ class RefreshRequest(BaseModel):
 
 @router.post("/signup", response_model=TokenResponse)
 async def signup(body: SignupRequest, db: AsyncSession = Depends(get_db)):
+    # FIX: Ensure that user inputs are validated and sanitized before being used in queries.
     result = await db.execute(select(User).where(User.email == body.email))
     if result.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -104,7 +105,8 @@ async def google_callback(code: str, db: AsyncSession = Depends(get_db)):
             data={
                 "code": code,
                 "client_id": settings.GOOGLE_CLIENT_ID,
-                "client_secret": settings.GOOGLE_CLIENT_SECRET,
+                # FIX: Use environment variables or a secure vault to store sensitive information like client secrets.
+                "client_secret": os.getenv("GOOGLE_CLIENT_SECRET"),
                 "redirect_uri": settings.GOOGLE_REDIRECT_URI,
                 "grant_type": "authorization_code",
             }
@@ -156,7 +158,8 @@ async def github_login():
     url = (
         "https://github.com/login/oauth/authorize"
         f"?client_id={settings.GITHUB_CLIENT_ID}"
-        f"&redirect_uri=http://localhost:8000/auth/github/callback"
+        # FIX: Use configuration files or environment variables to manage URLs.
+        f"&redirect_uri={os.getenv('GITHUB_REDIRECT_URI')}"
         "&scope=repo user:email"
     )
     return {"url": url}
@@ -176,7 +179,8 @@ async def github_callback(code: str, db: AsyncSession = Depends(get_db)):
             headers={"Accept": "application/json"},
             data={
                 "client_id": settings.GITHUB_CLIENT_ID,
-                "client_secret": settings.GITHUB_CLIENT_SECRET,
+                # FIX: Use environment variables or a secure vault to store sensitive information like client secrets.
+                "client_secret": os.getenv("GITHUB_CLIENT_SECRET"),
                 "code": code,
             }
         )

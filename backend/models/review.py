@@ -25,6 +25,7 @@ class Review(Base):
     __tablename__ = "reviews"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    # FIX: Ensure application logic handles nullable fields properly to avoid unexpected behavior
     code_snippet = Column(Text, nullable=True)
     pr_url = Column(String, nullable=True)
     language = Column(String, nullable=True)
@@ -36,6 +37,7 @@ class Review(Base):
     overall_score = Column(Float, nullable=True)
     total_tokens_used = Column(Integer, nullable=True)
     total_cost_usd = Column(Float, nullable=True)
+    # FIX: Consider indexing the JSON field if it is frequently queried or ensure that the data size is manageable
     langsmith_run_ids = Column(JSON, nullable=True)
     error_message = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
