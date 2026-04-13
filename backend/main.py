@@ -37,6 +37,6 @@ app.include_router(review_router)
 app.include_router(history_router)
 app.include_router(admin_router)
 
-@app.get("/health")
+@app.head("/health")
 async def health():
     return {"status": "ok", "service": "ai-code-reviewer"}
